@@ -3,7 +3,7 @@
 
 import type { EngineInterface, PromptOrigin, Register } from 'claude-code'
 
-import { foreignMentions, parseGlossary, promptNeedsTranslation, replyNeedsTranslation, type Glossary } from './text'
+import { foreignMentions, foreignRatio, parseGlossary, promptNeedsTranslation, replyNeedsTranslation, type Glossary } from './text'
 import { messages } from './i18n'
 import { translatePrompt, translateReply, type Deps, type TranslatorConfig } from './translator'
 
@@ -69,12 +69,44 @@ async function config($: $, timeoutMs: number): Promise<TranslatorConfig> {
   }
 }
 
-/** Reads the saved on/off state once per module load (a reload included). */
+// Local patch (shikaizhong-design): on/off state resolution. The Orca status bar toggle
+// writes ~/.config/cc-translate/enabled.json; the file wins over the plugin
+// store (which /translate on|off writes), which wins over the configured
+// default. The file is re-read at most every FILE_TTL_MS so the bar toggles
+// take effect in running sessions within a couple of seconds.
+const FILE_TTL_MS = 2000
+let optionEnabled = true
+let storeEnabled: boolean | undefined
+let fileEnabled: boolean | undefined
+let fileReadAt = Number.NEGATIVE_INFINITY
+
+async function readFileState($: $): Promise<boolean | undefined> {
+  const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
+  if (!home) return undefined
+  try {
+    const parsed: unknown = JSON.parse(await $.fs.read(`${home}/.config/cc-translate/enabled.json`))
+    if (parsed !== null && typeof parsed === 'object' && typeof (parsed as { enabled?: unknown }).enabled === 'boolean') {
+      return (parsed as { enabled: boolean }).enabled
+    }
+  } catch {
+    // No override file, or one being written: fall back to store.
+  }
+  return undefined
+}
+
+/** Reads the saved on/off state; the file override is re-read on a TTL. */
 async function restore($: $) {
-  if (restored) return
-  restored = true
-  const saved = await $.store.get('enabled').catch(() => undefined)
-  if (typeof saved === 'boolean') enabled = saved
+  if (!restored) {
+    restored = true
+    const saved = await $.store.get('enabled').catch(() => undefined)
+    if (typeof saved === 'boolean') storeEnabled = saved
+  }
+  const now = Date.now()
+  if (now - fileReadAt >= FILE_TTL_MS) {
+    fileReadAt = now
+    fileEnabled = await readFileState($)
+  }
+  enabled = fileEnabled ?? storeEnabled ?? optionEnabled
 }
 
 function settle($: $, message: string, text: string) {
@@ -146,7 +178,11 @@ export const register: Register = (on, options) => {
   model = String(options.model ?? '')
   lang = String(options.lang || lang)
   optionKey = String(options.api_key ?? '').trim()
-  enabled = options.enabled !== false
+  optionEnabled = options.enabled !== false
+  enabled = optionEnabled
+  storeEnabled = undefined
+  fileEnabled = undefined
+  fileReadAt = Number.NEGATIVE_INFINITY
   restored = false
   extraBody = {}
   extraBodyError = ''
@@ -181,8 +217,9 @@ export const register: Register = (on, options) => {
     await restore($)
     const arg = e.args.trim().toLowerCase()
     if (arg === 'on' || arg === 'off') {
-      enabled = arg === 'on'
-      await $.store.set('enabled', enabled).catch(() => undefined)
+      storeEnabled = arg === 'on'
+      await $.store.set('enabled', storeEnabled).catch(() => undefined)
+      enabled = fileEnabled ?? storeEnabled ?? optionEnabled
       showStatus($)
       if (enabled) failed.clear()
       $.ui.invalidate('ui.render')
@@ -214,13 +251,20 @@ export const register: Register = (on, options) => {
         ].join('\n'),
       }
     }
-    return { text: t.summary(enabled, model, baseUrl, terms, failed.size) }
+    // Local patch (shikaizhong-design): say when the status bar file override is in charge.
+    const overrideNote = fileEnabled !== undefined ? `\n⚠ Orca 状态栏开关优先（enabled.json = ${fileEnabled}），/translate on|off 暂不生效 / the Orca status bar toggle wins while enabled.json exists` : ''
+    return { text: t.summary(enabled, model, baseUrl, terms, failed.size) + overrideNote }
   })
 
   // Input: the person's own typed prompt becomes English, or is not sent.
   on('prompt.submit', async ($, e, next) => {
     await restore($)
     if (!enabled || e.command || e.isMeta || !isPersons(e.origin) || !promptNeedsTranslation(e.text)) return next(e)
+    // Local patch (shikaizhong-design): mostly-English text passes through untouched. Below
+    // this ratio the prompt is already dominantly English — translation adds
+    // little but would round-trip the verbatim non-English evidence quotes that
+    // Orca worker dispatch cards are required to preserve.
+    if (foreignRatio(e.text) < 0.15) return next(e)
     const mentions = foreignMentions(e.text)
     if (mentions.length > 0) {
       return { drop: messages(lang).dropMentions(mentions.join(' ')) }

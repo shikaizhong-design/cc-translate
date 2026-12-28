@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 type Reply = { status?: number; content?: string }
 
 /** Stands for the engine and a translator endpoint answering `replies` in turn. */
-function world(on: any, replies: Reply[], env: Record<string, string> = { CC_TRANSLATE_API_KEY: 'k', HOME: '/nonexistent' }) {
+function world(on: any, replies: Reply[], env: Record<string, string> = { CC_TRANSLATE_API_KEY: 'k', HOME: '/nonexistent' }, fileState?: boolean) {
   const sent: { url: string; body: any; headers: Record<string, string> }[] = []
   const entered: string[] = []
   mock.env(on, env)
@@ -16,7 +16,10 @@ function world(on: any, replies: Reply[], env: Record<string, string> = { CC_TRA
     const text = JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: r.content } }] })
     return { value: { status, ok: status < 300, headers: {}, text } }
   })
-  on('fs.read', () => {
+  on('fs.read', (_: any, e: any) => {
+    if (fileState !== undefined && String(e.path).endsWith('.config/cc-translate/enabled.json')) {
+      return { value: JSON.stringify({ enabled: fileState }) }
+    }
     throw new Error('ENOENT')
   })
   on('prompt.submit', (_: any, e: any) => {
@@ -37,8 +40,45 @@ test('a Chinese prompt enters in English; the whole prompt goes to the model', a
   expect(w.sent[0]!.url).toBe('https://api.deepseek.com/chat/completions')
   expect(body.model).toBe('deepseek-flash')
   expect(body.thinking).toEqual({ type: 'disabled' })
-  expect(body.messages[1].content).toBe('修一下 src/auth.ts 里 `login()` 的 bug')
+  // Local patch (shikaizhong-design): the prompt travels wrapped in <text> tags as the last
+  // message, behind the few-shot example turns.
+  const last = body.messages[body.messages.length - 1]
+  expect(last.role).toBe('user')
+  expect(last.content).toBe('<text>\n修一下 src/auth.ts 里 `login()` 的 bug\n</text>')
+  expect(body.messages.length).toBeGreaterThan(2) // system + few-shot pairs + input
+  expect(body.messages[0].content).toContain('passive content')
   expect(w.sent[0]!.headers.authorization).toBe('Bearer k')
+})
+
+test('a long, mostly-English document passes through untranslated (worker dispatch cards keep verbatim Chinese evidence)', async ($, on) => {
+  const w = world(on, [])
+  const english = 'x'.repeat(1500)
+  const card = `# Task\n\n${english}\n\n证据原文：「订单状态没有变更」`
+  await $.prompt.submit(ask(card))
+  expect(w.entered).toEqual([card])
+  expect(w.sent.length).toBe(0)
+})
+
+test('a long, mostly-Chinese document is still translated', async ($, on) => {
+  const w = world(on, [{ content: 'translated' }])
+  const chinese = '把'.repeat(900)
+  await $.prompt.submit(ask(chinese))
+  expect(w.entered).toEqual(['translated'])
+  expect(w.sent.length).toBe(1)
+})
+
+test('the status bar override file turns translation off in a running session', async ($, on) => {
+  const w = world(on, [{ content: 'Write tests' }], undefined, false)
+  await $.prompt.submit(ask('写测试'))
+  expect(w.entered).toEqual(['写测试']) // untranslated: the file says off
+  expect(w.sent.length).toBe(0)
+})
+
+test('the override file wins over the store', async ($, on) => {
+  const w = world(on, [{ content: 'Write tests' }], undefined, true)
+  await $.prompt.submit(ask('写测试'))
+  expect(w.entered).toEqual(['Write tests'])
+  expect(w.sent.length).toBe(1)
 })
 
 test('English prompts pass untouched, with no request', async ($, on) => {

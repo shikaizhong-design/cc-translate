@@ -25,7 +25,10 @@ function world(on: any, answer: (user: string, n: number) => Answer, store: Reco
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('http.fetch', (_: any, e: any) => {
     const messages = JSON.parse(e.init.body).messages
-    const user: string = messages[1].content
+    // Local patch (shikaizhong-design): the text to translate is the last message, wrapped
+    // in <text> tags; the few-shot example turns sit in front of it.
+    const raw: string = messages[messages.length - 1].content
+    const user: string = raw.startsWith('<text>\n') && raw.endsWith('\n</text>') ? raw.slice(7, -8) : raw
     systems.push(messages[0].content)
     sent.push(user)
     const a = answer(user, sent.length)
@@ -177,9 +180,10 @@ test('on Windows the glossary is read from USERPROFILE', async ($, on) => {
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true } as any)
   // Read as an absolute path on Windows; the Linux test host resolves C:\ relative.
-  expect(read.length).toBe(1)
+  // Local patch (shikaizhong-design): restore() also probes enabled.json before the glossary read.
+  expect(read.length).toBe(2)
   // Windows normalises separators, so compare with them all as '/'.
-  expect(read[0]!.replaceAll('\\', '/').endsWith('C:/Users/me/.config/cc-translate/glossary.json')).toBe(true)
+  expect(read[1]!.replaceAll('\\', '/').endsWith('C:/Users/me/.config/cc-translate/glossary.json')).toBe(true)
   const r: any = await $.command.run({ command: 'translate', args: '' } as any)
   expect(r.text).toContain('1')
 })
