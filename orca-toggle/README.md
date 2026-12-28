@@ -43,7 +43,7 @@ Orca prints the access the plugin wants (desktop notifications; it is a trusted 
 ```bash
 orca plugin validate orca-toggle   # manifest and contribution checks
 orca plugin types orca-toggle      # regenerate .orca/types for tsconfig
-orca plugin test orca-toggle       # runs src/worker.test.ts against a mock host
+orca plugin test orca-toggle       # runs src/worker.test.mts (.mts so the claude-side runner skips it)
 ```
 
 The worker is plain TypeScript loaded as written; there is no build step. If you edit the sources after installing, reinstall (`orca plugin install …` again) — approvals are bound to exact file contents, so any edit needs a fresh approval.
