@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 (fork)
+
+First release of the shikaizhong-design fork, on top of upstream 0.3.2.
+
+- Instruction-hijack resistance: source text is wrapped in `<text>` tags with few-shot example pairs in both directions, so the translator model no longer obeys instructions embedded in the text instead of translating it.
+- Mostly-English passthrough: text whose CJK share is below 15% is sent untranslated, protecting mixed documents (e.g. English specs quoting verbatim Chinese evidence) from round-trip rewriting.
+- External toggle file: `~/.config/cc-translate/enabled.json` overrides `/translate on|off` and the configured default, re-read at most every 2 seconds, so running sessions hot-switch without a restart.
+- Ships `orca-toggle/`, a status-bar switch plugin for Orca that writes the toggle file on click.
+- Documents Anthropic's OpenAI-compatible endpoint (`https://api.anthropic.com/v1` with `claude-haiku-4-5`) as a tested translator backend.
+
 ## 0.3.2
 
 - Windows: the glossary is now found through `USERPROFILE` when `HOME` is not set, at `C:\Users\<you>\.config\cc-translate\glossary.json`.

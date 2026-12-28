@@ -1,8 +1,8 @@
 {
   "name": "cc-translate",
   "owner": {
-    "name": "jzx05",
-    "url": "https://github.com/jzx05"
+    "name": "shikaizhong-design",
+    "url": "https://github.com/shikaizhong-design"
   },
   "description": "cc-translate: work with Claude Code in your own language, while Claude sees English",
   "plugins": [

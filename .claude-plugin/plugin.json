@@ -1,13 +1,13 @@
 {
   "name": "cc-translate",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Type to Claude Code in Chinese, Japanese, Korean or Russian: prompts reach Claude in English, replies are shown in your language",
   "author": {
-    "name": "jzx05",
-    "url": "https://github.com/jzx05"
+    "name": "shikaizhong-design",
+    "url": "https://github.com/shikaizhong-design"
   },
-  "homepage": "https://github.com/jzx05/cc-translate",
-  "repository": "https://github.com/jzx05/cc-translate",
+  "homepage": "https://github.com/shikaizhong-design/cc-translate",
+  "repository": "https://github.com/shikaizhong-design/cc-translate",
   "license": "MIT",
   "keywords": [
     "translation",

@@ -1,8 +1,12 @@
 # cc-translate
 
-[![test](https://github.com/jzx05/cc-translate/actions/workflows/test.yml/badge.svg)](https://github.com/jzx05/cc-translate/actions/workflows/test.yml)
-[![release](https://img.shields.io/github/v/release/jzx05/cc-translate)](https://github.com/jzx05/cc-translate/releases)
-[![license](https://img.shields.io/github/license/jzx05/cc-translate)](LICENSE)
+[![test](https://github.com/shikaizhong-design/cc-translate/actions/workflows/test.yml/badge.svg)](https://github.com/shikaizhong-design/cc-translate/actions/workflows/test.yml)
+[![release](https://img.shields.io/github/v/release/shikaizhong-design/cc-translate)](https://github.com/shikaizhong-design/cc-translate/releases)
+[![license](https://img.shields.io/github/license/shikaizhong-design/cc-translate)](LICENSE)
+
+> **This repository is a fork** of [jzx05/cc-translate](https://github.com/jzx05/cc-translate) v0.3.2 — see [README.md](README.md) for what the fork adds (instruction-hijack resistance, mostly-English passthrough, external toggle file). Everything else is upstream as-is.
+
+
 
 [English](README.md) · [简体中文](README.zh-CN.md) · **한국어**
 
@@ -23,13 +27,13 @@ cc-translate는 Claude Code 플러그인입니다. 한국어, 중국어, 일본�
 Claude Code 프롬프트에서:
 
 ```
-/plugin install cc-translate --marketplace jzx05/cc-translate
+/plugin install cc-translate --marketplace shikaizhong-design/cc-translate
 ```
 
 `y`를 눌러 마켓플레이스를 추가한 뒤 설치 범위를 선택하세요(user를 고르면 모든 프로젝트에서 동작합니다). 셸에서 설치할 수도 있습니다:
 
 ```bash
-claude plugin install cc-translate --marketplace jzx05/cc-translate
+claude plugin install cc-translate --marketplace shikaizhong-design/cc-translate
 ```
 
 Claude Code 2.1.287 이상이 필요합니다(플러그인이 hooks 모듈 API를 사용합니다).
@@ -96,7 +100,7 @@ export CC_TRANSLATE_API_KEY="sk-..."   # api_key 옵션이 비어 있을 때 사
 ## 개발
 
 ```bash
-git clone https://github.com/jzx05/cc-translate
+git clone https://github.com/shikaizhong-design/cc-translate
 claude --plugin-dir ./cc-translate     # 폴더에서 바로 실행
 claude plugin test ./cc-translate      # 테스트 실행
 claude plugin validate ./cc-translate

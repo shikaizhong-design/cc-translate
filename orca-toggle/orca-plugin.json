@@ -1,0 +1,31 @@
+{
+  "manifestVersion": 2,
+  "id": "cc-translate-toggle",
+  "name": "cc-translate 翻译开关",
+  "version": "1.0.0",
+  "description": "状态栏一键开关 cc-translate：中文 prompt 进 Claude 前译成英文、英文回复显示成中文。",
+  "license": "MIT",
+  "engines": { "orca": ">=1.4.300" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [
+    { "kind": "notifications:show" }
+  ],
+  "contributes": {
+    "commands": [
+      { "id": "cctranslate.toggle", "title": "翻译器：开启 / 关闭 prompt 翻译" },
+      { "id": "cctranslate.status", "title": "翻译器：查看当前状态" }
+    ],
+    "statusBarItems": [
+      {
+        "id": "cctranslate-status",
+        "text": "翻译: 开",
+        "icon": "globe",
+        "tone": "accent",
+        "tooltip": "点击开关 Claude Code 中文 prompt 翻译（cc-translate），2 秒内对运行中的会话生效",
+        "command": "cctranslate.toggle"
+      }
+    ]
+  }
+}

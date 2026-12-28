@@ -1,8 +1,16 @@
 # cc-translate
 
-[![test](https://github.com/jzx05/cc-translate/actions/workflows/test.yml/badge.svg)](https://github.com/jzx05/cc-translate/actions/workflows/test.yml)
-[![release](https://img.shields.io/github/v/release/jzx05/cc-translate)](https://github.com/jzx05/cc-translate/releases)
-[![license](https://img.shields.io/github/license/jzx05/cc-translate)](LICENSE)
+[![test](https://github.com/shikaizhong-design/cc-translate/actions/workflows/test.yml/badge.svg)](https://github.com/shikaizhong-design/cc-translate/actions/workflows/test.yml)
+[![release](https://img.shields.io/github/v/release/shikaizhong-design/cc-translate)](https://github.com/shikaizhong-design/cc-translate/releases)
+[![license](https://img.shields.io/github/license/shikaizhong-design/cc-translate)](LICENSE)
+
+> **这是 [jzx05/cc-translate](https://github.com/jzx05/cc-translate) v0.3.2 的 fork**，在上游之上打了三个补丁：
+>
+> 1. **抗指令劫持**。小型翻译模型有时会把原文里的指令当真执行而不是翻译——prompt 以「只回答数字」结尾时，翻译器直接输出了 `391` 而不是译文。现在原文用 `<text>` 标签包裹，并在两个方向上都带 few-shot 示例对；我们复现的十个失败用例全部翻译正确。
+> 2. **低中文占比放行**。中文占比低于 15% 的文本原样发送不翻译。中英混排文档——比如英文任务卡里原文引用中文证据——不再被往返改写。
+> 3. **外部开关文件**。`~/.config/cc-translate/enabled.json`（`{"enabled": false}`）优先于 `/translate on|off` 和配置默认值，最多每两秒重读一次，运行中的会话无需重启即可热切换。Orca 的状态栏开关插件配套在 [`orca-toggle/`](orca-toggle/)。
+>
+> 其余部分与上游一致；上游署名与许可证不变。
 
 [English](README.md) · **简体中文** · [한국어](README.ko.md)
 
@@ -23,13 +31,13 @@ cc-translate 是一个 Claude Code 插件。你用中文、日语、韩语或俄
 在 Claude Code 里输入：
 
 ```
-/plugin install cc-translate --marketplace jzx05/cc-translate
+/plugin install cc-translate --marketplace shikaizhong-design/cc-translate
 ```
 
 按 `y` 添加 marketplace，再选择安装范围（选 user 就在所有项目里生效）。也可以在终端里安装：
 
 ```bash
-claude plugin install cc-translate --marketplace jzx05/cc-translate
+claude plugin install cc-translate --marketplace shikaizhong-design/cc-translate
 ```
 
 需要 Claude Code 2.1.287 或更高版本（插件用到了 hooks 模块 API）。
@@ -63,6 +71,7 @@ export CC_TRANSLATE_API_KEY="sk-..."   # api_key 选项为空时使用
 |---|---|---|
 | DeepSeek | `https://api.deepseek.com` | `{"thinking":{"type":"disabled"}}` |
 | OpenAI | `https://api.openai.com/v1` | `{}` |
+| Anthropic | `https://api.anthropic.com/v1` | `{}` |
 
 `model` 填该服务提供的模型名。
 
@@ -80,7 +89,7 @@ export CC_TRANSLATE_API_KEY="sk-..."   # api_key 选项为空时使用
 
 | 命令 | 作用 |
 |---|---|
-| `/translate on` / `off` | 打开或关闭翻译（跨会话记住），状态栏会显示当前状态。 |
+| `/translate on` / `off` | 打开或关闭翻译（跨会话记住），状态栏会显示当前状态。若 `~/.config/cc-translate/enabled.json` 存在则以文件为准——删掉文件即可交还控制权。 |
 | `/translate retry` | 重新翻译之前失败的回复。 |
 | `/translate reload` | 重新加载术语表并重新翻译。 |
 | `/translate config` | 显示当前生效的配置，不会显示 API key 本身。 |
@@ -96,7 +105,7 @@ export CC_TRANSLATE_API_KEY="sk-..."   # api_key 选项为空时使用
 ## 开发
 
 ```bash
-git clone https://github.com/jzx05/cc-translate
+git clone https://github.com/shikaizhong-design/cc-translate
 claude --plugin-dir ./cc-translate     # 直接从文件夹运行
 claude plugin test ./cc-translate      # 跑测试
 claude plugin validate ./cc-translate
