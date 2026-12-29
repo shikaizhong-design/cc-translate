@@ -17,7 +17,8 @@ function world(on: any, replies: Reply[], env: Record<string, string> = { CC_TRA
     return { value: { status, ok: status < 300, headers: {}, text } }
   })
   on('fs.read', (_: any, e: any) => {
-    if (fileState !== undefined && String(e.path).endsWith('.config/cc-translate/enabled.json')) {
+    // Windows normalises separators in probe paths, so compare with them all as '/'.
+    if (fileState !== undefined && String(e.path).replaceAll('\\', '/').endsWith('.config/cc-translate/enabled.json')) {
       return { value: JSON.stringify({ enabled: fileState }) }
     }
     throw new Error('ENOENT')
