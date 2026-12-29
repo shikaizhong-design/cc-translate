@@ -1,6 +1,6 @@
 {
   "name": "cc-translate",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Type to Claude Code in Chinese, Japanese, Korean or Russian: prompts reach Claude in English, replies are shown in your language",
   "author": {
     "name": "shikaizhong-design",
@@ -22,6 +22,12 @@
       "type": "boolean",
       "title": "Enable translation",
       "description": "Default on/off; /translate on|off overrides it and is remembered",
+      "default": true
+    },
+    "context": {
+      "type": "boolean",
+      "title": "Use the conversation as context",
+      "description": "Send the last few messages to the translator with each prompt, so short replies and pronouns come out right",
       "default": true
     },
     "base_url": {

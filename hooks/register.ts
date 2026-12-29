@@ -3,9 +3,9 @@
 
 import type { EngineInterface, PromptOrigin, Register } from 'claude-code'
 
-import { foreignMentions, foreignRatio, parseGlossary, promptNeedsTranslation, replyNeedsTranslation, type Glossary } from './text'
+import { foreignRatio, parseGlossary, promptNeedsTranslation, replyNeedsTranslation, type Glossary } from './text'
 import { messages } from './i18n'
-import { translatePrompt, translateReply, type Deps, type TranslatorConfig } from './translator'
+import { translatePrompt, translateReply, type ContextTurn, type Deps, type TranslatorConfig } from './translator'
 
 type $ = EngineInterface
 
@@ -23,6 +23,7 @@ let lang = 'Simplified Chinese'
 let optionKey = ''
 let extraBody: Record<string, unknown> = {}
 let extraBodyError = ''
+let optionContext = true
 let enabled = true
 let glossary: Glossary = {}
 
@@ -67,6 +68,32 @@ async function config($: $, timeoutMs: number): Promise<TranslatorConfig> {
     extraBody,
     apiKey: optionKey || ((await $.env.get('CC_TRANSLATE_API_KEY')) ?? ''),
   }
+}
+
+/** Recent conversation for short prompts; any session access problem means no context. */
+async function recentTurns($: $): Promise<ContextTurn[]> {
+  let answer: unknown
+  try {
+    answer = await $.session.messages({ last: 12 })
+  } catch {
+    return []
+  }
+  if (!Array.isArray(answer)) return []
+  const turns: ContextTurn[] = []
+  for (const message of answer) {
+    if (message === null || typeof message !== 'object') continue
+    const role = (message as { role?: unknown }).role
+    if (role !== 'user' && role !== 'assistant') continue
+    const raw = (message as { text?: unknown }).text
+    if (typeof raw !== 'string') continue
+    const text = raw.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '')
+    if (!text.trim() || (role === 'user' && text.startsWith('<'))) continue
+    turns.push({ role, text })
+  }
+  return turns.slice(-3).map(turn => ({
+    role: turn.role,
+    text: turn.role === 'assistant' ? turn.text.slice(-600) : turn.text.slice(-200),
+  }))
 }
 
 // Local patch (shikaizhong-design): on/off state resolution. The Orca status bar toggle
@@ -182,6 +209,7 @@ export const register: Register = (on, options) => {
   lang = String(options.lang || lang)
   optionKey = String(options.api_key ?? '').trim()
   optionEnabled = options.enabled !== false
+  optionContext = options.context !== false
   enabled = optionEnabled
   storeEnabled = undefined
   fileEnabled = undefined
@@ -248,6 +276,7 @@ export const register: Register = (on, options) => {
           `  api_key    ${key}`,
           `  extra_body ${JSON.stringify(extraBody)}`,
           `  lang       ${lang}`,
+          `  context    ${optionContext ? 'on' : 'off'}`,
           `  glossary   ~/.config/cc-translate/glossary.json (${t.glossaryLine(terms)})`,
           t.configHowTo,
           t.configExtraHint,
@@ -268,14 +297,11 @@ export const register: Register = (on, options) => {
     // little but would round-trip the verbatim non-English evidence quotes that
     // Orca worker dispatch cards are required to preserve.
     if (foreignRatio(e.text) < 0.15) return next(e)
-    const mentions = foreignMentions(e.text)
-    if (mentions.length > 0) {
-      return { drop: messages(lang).dropMentions(mentions.join(' ')) }
-    }
     $.ui.toast(messages(lang).translating)
     let english: string
     try {
-      english = await translatePrompt(deps($), await config($, PROMPT_TIMEOUT_MS), e.text)
+      const context = optionContext ? await recentTurns($) : []
+      english = await translatePrompt(deps($), await config($, PROMPT_TIMEOUT_MS), e.text, context)
     } catch (err) {
       return { drop: messages(lang).dropFailed((err as Error).message) }
     }

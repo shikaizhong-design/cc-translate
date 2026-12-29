@@ -16,7 +16,6 @@ export type Messages = {
   statusOn: (model: string) => string
   statusOff: string
   translating: string
-  dropMentions: (mentions: string) => string
   dropFailed: (reason: string) => string
   dropError: string
   replyPartial: (count: number, reason: string) => string
@@ -39,7 +38,6 @@ const zhHans: Messages = {
   statusOn: model => `译 on · ${model}`,
   statusOff: '译 off',
   translating: '正在翻译为英文…',
-  dropMentions: m => `未发送：${m} 的路径含非英文字符，翻译会让引用失效。请先把文件改成英文名。`,
   dropFailed: r => `翻译失败，未发送（原文已退回输入框）：${r}`,
   dropError: '翻译出错，未发送（原文已退回输入框）',
   replyPartial: (n, r) => `回复有 ${n} 段未能翻译，保留英文：${r}（/translate retry 重试）`,
@@ -63,7 +61,6 @@ const zhHant: Messages = {
   statusOn: model => `譯 on · ${model}`,
   statusOff: '譯 off',
   translating: '正在翻譯為英文…',
-  dropMentions: m => `未送出：${m} 的路徑含非英文字元，翻譯會讓引用失效。請先把檔案改成英文名稱。`,
   dropFailed: r => `翻譯失敗，未送出（原文已退回輸入框）：${r}`,
   dropError: '翻譯出錯，未送出（原文已退回輸入框）',
   replyPartial: (n, r) => `回覆有 ${n} 段未能翻譯，保留英文：${r}（/translate retry 重試）`,
@@ -87,7 +84,6 @@ const ja: Messages = {
   statusOn: model => `翻訳 on · ${model}`,
   statusOff: '翻訳 off',
   translating: '英語に翻訳しています…',
-  dropMentions: m => `送信しませんでした：${m} のパスに英語以外の文字が含まれており、翻訳すると参照が壊れます。先にファイル名を英語に変更してください。`,
   dropFailed: r => `翻訳に失敗したため送信しませんでした（入力欄に戻しました）：${r}`,
   dropError: '翻訳でエラーが発生したため送信しませんでした（入力欄に戻しました）',
   replyPartial: (n, r) => `返信のうち ${n} か所を翻訳できず、英語のままです：${r}（/translate retry で再試行）`,
@@ -111,7 +107,6 @@ const ko: Messages = {
   statusOn: model => `번역 on · ${model}`,
   statusOff: '번역 off',
   translating: '영어로 번역하는 중…',
-  dropMentions: m => `전송하지 않았습니다: ${m} 경로에 영어가 아닌 문자가 있어 번역하면 참조가 깨집니다. 먼저 파일 이름을 영어로 바꿔 주세요.`,
   dropFailed: r => `번역에 실패해 전송하지 않았습니다(입력창으로 되돌림): ${r}`,
   dropError: '번역 중 오류가 발생해 전송하지 않았습니다(입력창으로 되돌림)',
   replyPartial: (n, r) => `답변 중 ${n}개 부분을 번역하지 못해 영어로 둡니다: ${r} (/translate retry 로 다시 시도)`,
@@ -135,7 +130,6 @@ const ru: Messages = {
   statusOn: model => `перевод on · ${model}`,
   statusOff: 'перевод off',
   translating: 'Перевожу на английский…',
-  dropMentions: m => `Не отправлено: путь ${m} содержит неанглийские символы, и перевод сломает ссылку. Сначала переименуйте файл латиницей.`,
   dropFailed: r => `Перевод не удался, запрос не отправлен (текст возвращён в поле ввода): ${r}`,
   dropError: 'Ошибка перевода, запрос не отправлен (текст возвращён в поле ввода)',
   replyPartial: (n, r) => `Частей ответа без перевода: ${n}, они оставлены на английском: ${r} (/translate retry — повторить)`,

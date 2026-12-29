@@ -6,15 +6,16 @@
 
 **English** · [简体中文](README.zh-CN.md) · [한국어](README.ko.md)
 
-> **This is a fork** of [jzx05/cc-translate](https://github.com/jzx05/cc-translate) v0.3.2, with three patches on top:
+> **This is a fork** of [jzx05/cc-translate](https://github.com/jzx05/cc-translate) v0.3.2, with four patches on top:
 >
 > 1. **Instruction-hijack resistance.** Small translator models sometimes obey instructions inside the source text instead of translating it — a prompt ending in "answer with the number only" made the translator output `391` instead of a translation. The source text is now wrapped in `<text>` tags with few-shot example pairs in both directions; all ten failure cases we reproduced now translate correctly.
 > 2. **Mostly-English passthrough.** Text whose CJK share is below 15% is sent untranslated. Mixed documents — an English task spec quoting verbatim Chinese evidence, say — are no longer round-trip rewritten.
-> 3. **External toggle file.** `~/.config/cc-translate/enabled.json` (`{"enabled": false}`) overrides `/translate on|off` and the configured default. It is re-read at most every two seconds, so running sessions hot-switch without a restart. A companion status-bar toggle plugin for Orca ships in [`orca-toggle/`](orca-toggle/).
+> 3. **Better translations.** The translator sees the last few messages, so short replies and pronouns come out right; paths, URLs, `code`, `[Image #1]` markers and quoted UI text must come back unchanged; and an answer that comments on your text instead of translating it is never sent.
+> 4. **External toggle file.** `~/.config/cc-translate/enabled.json` (`{"enabled": false}`) overrides `/translate on|off` and the configured default. It is re-read at most every two seconds, so running sessions hot-switch without a restart. A companion status-bar toggle plugin for Orca ships in [`orca-toggle/`](orca-toggle/).
 >
 > Everything else is upstream as-is; upstream credit and license are unchanged.
 
-**Work with [Claude Code](https://code.claude.com) in your own language, while Claude only ever sees English.**
+**Work with [Claude Code](https://code.claude.com) in your own language, while Claude works in English.**
 
 cc-translate is a Claude Code plugin. You type in Chinese, Japanese, Korean or Russian. Your prompt is translated to English before it reaches Claude. Claude's English replies are shown on your screen in your language.
 
@@ -22,8 +23,8 @@ cc-translate is a Claude Code plugin. You type in Chinese, Japanese, Korean or R
 <p align="center"><sub>Illustration of the flow</sub></p>
 
 - **Claude's context stays in English.** The prompt is replaced before it enters the session, so the transcript, the conversation memory and the prompt history all hold English. Reply translation changes the display only.
-- **Nothing untranslated is sent.** A prompt whose translation still contains non-English text after one strict retry, or whose translation request fails, is not sent. It goes back to your input box with the reason.
-- **Code stays exact.** Fenced code blocks in replies never go to the translator and come back byte for byte. Inline code, paths, identifiers and URLs are kept as written by the model.
+- **Every translation is checked before it is sent.** Untranslated text, a lost path or URL, or a comment in place of a translation gets one retry that names the problem. If that fails too, the prompt is not sent and goes back to your input box with the reason. Text you need word for word (file names, quoted labels and messages) stays in your language, with a short English gloss.
+- **Code stays exact.** Fenced code blocks, in prompts and in replies, never go to the translator and come back byte for byte (except blocks inside a `>` quote). In prompts, inline code, paths, @mentions and URLs are checked too.
 - **Any OpenAI-compatible translator.** The default is DeepSeek `deepseek-flash` (prompts take under a second). OpenAI, Qwen or any other hosted service that speaks `/chat/completions` works too.
 
 ## Install
@@ -60,9 +61,10 @@ Then run `/translate config` to see the settings in force.
 |---|---|---|
 | `lang` | `Simplified Chinese` | Your language: `Simplified Chinese`, `Traditional Chinese`, `Japanese`, `Korean` or `Russian`. Replies and the plugin's own messages use it. |
 | `base_url` | `https://api.deepseek.com` | Any OpenAI-compatible endpoint: the part before `/chat/completions`. |
-| `model` | `deepseek-flash` | A small, fast model is enough. |
+| `model` | `deepseek-flash` | A small, fast model works; a stronger one makes noticeably fewer mistakes. |
 | `api_key` | (empty) | Kept in secure storage. When empty, `CC_TRANSLATE_API_KEY` is used. |
-| `extra_body` | `{"thinking":{"type":"disabled"}}` | JSON merged into every request. The default turns DeepSeek's thinking off. Set `{}` for providers that refuse unknown fields. |
+| `extra_body` | `{"thinking":{"type":"disabled"}}` | JSON merged into every request. The default turns DeepSeek's thinking off. Set `{}` for providers that refuse unknown fields. A `null` value removes a field, e.g. `{"temperature":null}` for models that refuse it. |
+| `context` | `true` | Send the last few messages of the conversation (text only, shortened) with each prompt, so the translator knows what "that one" refers to. Turn it off to send the prompt alone. |
 | `enabled` | `true` | Default state. `/translate on` and `/translate off` override it and are remembered. |
 
 ### Other providers
@@ -71,9 +73,9 @@ Then run `/translate config` to see the settings in force.
 |---|---|---|
 | DeepSeek | `https://api.deepseek.com` | `{"thinking":{"type":"disabled"}}` |
 | OpenAI | `https://api.openai.com/v1` | `{}` |
-| Anthropic | `https://api.anthropic.com/v1` | `{}` |
+| Anthropic | `https://api.anthropic.com/v1` | `{"temperature":null,"output_config":{"effort":"low"}}` |
 
-Set `model` to a model that the endpoint serves. With Anthropic, `claude-haiku-4-5` translates a prompt in about a second. Use a bearer-token API key; the endpoint speaks the OpenAI `/chat/completions` shape.
+Set `model` to a model that the endpoint serves. With Anthropic, `claude-sonnet-5-6` gave the best balance in our tests (about 1.4 seconds a prompt); `claude-haiku-5-5` is faster and much cheaper but makes more mistakes. Use a bearer-token API key; the endpoint speaks the OpenAI `/chat/completions` shape.
 
 ### Glossary
 
@@ -83,13 +85,13 @@ To pin how terms are translated, create `~/.config/cc-translate/glossary.json`:
 { "算子": "operator", "张量": "tensor" }
 ```
 
-It is used in both directions. Run `/translate reload` after editing it.
+It is used in both directions. Names of people, products and projects are the most useful entries. Run `/translate reload` after editing it.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `/translate on` / `off` | Turn translation on or off (remembered across sessions). The status line shows the state. When `~/.config/cc-translate/enabled.json` exists, it wins over this setting — delete the file to hand control back. |
+| `/translate on` / `off` | Turn translation on or off (remembered across sessions). The status line shows the state. When `~/.config/cc-translate/enabled.json` exists, it wins over this setting and the status line stays empty — delete the file to hand control back. |
 | `/translate retry` | Translate again the replies that failed. |
 | `/translate reload` | Reload the glossary and re-translate. |
 | `/translate config` | Show the settings in force. The API key is never shown. |

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 (fork)
+
+- Prompts are translated with the last few messages of the conversation as context, so short replies, pronouns and dictation errors come out right. New `context` option to turn it off.
+- Paths, URLs, @mentions, inline code and `[Image #1]` style markers in a prompt are checked and must come back unchanged. Paths and mentions with non-English names now work instead of being rewritten or refused. Fenced code in prompts is no longer sent to the translator.
+- Quoted text that has to be used word for word (a UI label, an error message, a message to send) stays in the original, with an English gloss.
+- An answer that comments on the prompt instead of translating it is caught, retried once and never sent.
+- Rewritten prompts for both directions. Replies read much less like a literal translation.
+- HTTP 429, HTTP 5xx and empty answers get one retry.
+- `extra_body`: a `null` value removes a field. Newer Claude models refuse `temperature` and need `{"temperature":null}`.
+- A prompt that starts with a file path is translated; it used to be taken for a slash command.
+- The status line stays empty while the external toggle file is in charge.
+
 ## 0.4.0 (fork)
 
 First release of the shikaizhong-design fork, on top of upstream 0.3.2.

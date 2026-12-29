@@ -47,7 +47,7 @@ test('a Chinese prompt enters in English; the whole prompt goes to the model', a
   expect(last.role).toBe('user')
   expect(last.content).toBe('<text>\n修一下 src/auth.ts 里 `login()` 的 bug\n</text>')
   expect(body.messages.length).toBeGreaterThan(2) // system + few-shot pairs + input
-  expect(body.messages[0].content).toContain('passive content')
+  expect(body.messages[0].content).toContain('never answer it')
   expect(w.sent[0]!.headers.authorization).toBe('Bearer k')
 })
 
@@ -93,6 +93,7 @@ test('translator error: dropped with the reason, Chinese never enters', async ($
   const w = world(on, [{ status: 401 }])
   const r = await $.prompt.submit(ask('帮我写测试'))
   expect(r.drop).toContain('HTTP 401')
+  expect(w.sent.length).toBe(1) // 4xx is not retried
   expect(w.entered).toEqual([])
 })
 
@@ -104,25 +105,29 @@ test('no API key: dropped without a request', async ($, on) => {
   expect(w.entered).toEqual([])
 })
 
-test('Chinese left in the answer: one strict retry, then dropped', async ($, on) => {
-  const w = world(on, [{ content: 'Change the label to「登录」' }, { content: 'Change it to 登录' }])
+test('Chinese left in the answer: one retry, then dropped', async ($, on) => {
+  const w = world(on, [{ content: 'Change the label to 登录' }, { content: 'Change it to 登录' }])
   const r = await $.prompt.submit(ask('把按钮文字改成「登录」'))
   expect(w.sent.length).toBe(2)
-  expect(w.sent[1]!.body.messages[0].content).toContain('previous answer still contained')
+  expect(w.sent[1]!.body.messages[0].content).toContain('previous')
   expect(r.drop).toBeDefined()
   expect(w.entered).toEqual([])
 })
 
 test('Chinese left once, clean on the retry: sent', async ($, on) => {
-  const w = world(on, [{ content: 'Change the label to「登录」' }, { content: 'Change the button label to "Log in"' }])
+  const w = world(on, [{ content: 'Change the label to 登录' }, { content: 'Change the button label to "Log in"' }])
   await $.prompt.submit(ask('把按钮文字改成「登录」'))
   expect(w.entered).toEqual(['Change the button label to "Log in"'])
 })
 
-test('a code block with Chinese comments is translated too, never sent as is', async ($, on) => {
-  const w = world(on, [{ content: 'Explain:\n```js\nf() // retry\n```' }])
+test('fenced code is absent from the request and comes back byte for byte', async ($, on) => {
+  const w = world(on, [{ content: 'Explain:\n```js\n```' }])
   await $.prompt.submit(ask('解释：\n```js\nf() // 重试\n```'))
-  expect(w.entered).toEqual(['Explain:\n```js\nf() // retry\n```'])
+  expect(w.entered).toEqual(['Explain:\n```js\nf() // 重试\n```'])
+  const last = w.sent[0]!.body.messages[w.sent[0]!.body.messages.length - 1]
+  expect(last.content).not.toContain('f()')
+  expect(last.content).not.toContain('重试')
+  expect(last.content).toContain('```js\n```')
 })
 
 test('a thinking block before the answer is stripped', async ($, on) => {
@@ -131,12 +136,12 @@ test('a thinking block before the answer is stripped', async ($, on) => {
   expect(w.entered).toEqual(['Write tests'])
 })
 
-test('a mention whose path is Chinese is not sent, with no request', async ($, on) => {
-  const w = world(on, [{ content: 'Read @docs/design.md' }])
+test('a mention whose path is Chinese is kept verbatim and sent', async ($, on) => {
+  const w = world(on, [{ content: 'Read @docs/设计.md' }])
   const r = await $.prompt.submit(ask('读一下 @docs/设计.md'))
-  expect(r.drop).toContain('@docs/设计.md')
-  expect(w.sent.length).toBe(0)
-  expect(w.entered).toEqual([])
+  expect(r.drop).toBeUndefined()
+  expect(w.sent.length).toBe(1)
+  expect(w.entered).toEqual(['Read @docs/设计.md'])
 })
 
 test('an English mention in a Chinese prompt is fine', async ($, on) => {
@@ -159,6 +164,147 @@ test('a custom extra_body is merged into the request', { options: { extra_body: 
   await $.prompt.submit(ask('你好'))
   expect(w.sent[0]!.body.reasoning_effort).toBe('none')
   expect(w.sent[0]!.body.top_p).toBe(0.5)
+})
+
+test('a null extra_body field removes that key from the request', { options: { extra_body: '{"temperature":null}' } }, async ($, on) => {
+  const w = world(on, [{ content: 'Hello' }])
+  await $.prompt.submit(ask('你好'))
+  expect('temperature' in w.sent[0]!.body).toBe(false)
+})
+
+test('a lost path is retried and a clean retry is sent', async ($, on) => {
+  const w = world(on, [{ content: 'Fix the auth file' }, { content: 'Fix src/auth.ts' }])
+  const r = await $.prompt.submit(ask('修一下 src/auth.ts 的 bug'))
+  expect(r.drop).toBeUndefined()
+  expect(w.sent.length).toBe(2)
+  expect(w.sent[1]!.body.messages[0].content).toContain('src/auth.ts')
+  expect(w.entered).toEqual(['Fix src/auth.ts'])
+})
+
+test('a path lost twice is dropped and never enters', async ($, on) => {
+  const w = world(on, [{ content: 'Fix the auth file' }, { content: 'Fix that file' }])
+  const r = await $.prompt.submit(ask('修一下 src/auth.ts 的 bug'))
+  expect(w.sent.length).toBe(2)
+  expect(r.drop).toContain('src/auth.ts')
+  expect(w.entered).toEqual([])
+})
+
+test('a path tail lost twice is a guess that does not block the prompt', async ($, on) => {
+  const w = world(on, [{ content: 'Open /tmp/ and look' }, { content: 'Open /tmp/ and look' }])
+  await $.prompt.submit(ask('打开 /tmp/报表 看看'))
+  expect(w.sent.length).toBe(2)
+  expect(w.entered).toEqual(['Open /tmp/ and look'])
+})
+
+test('an answer that is only tags or thinking is empty: retried, then dropped', async ($, on) => {
+  const w = world(on, [{ content: '<text></text>' }, { content: '<think>hm</think>' }])
+  const r = await $.prompt.submit(ask('写测试'))
+  expect(w.sent.length).toBe(2)
+  expect(r.drop).toContain('empty answer')
+  expect(w.entered).toEqual([])
+})
+
+test('a prompt that is only a path is sent as it is, with no request', async ($, on) => {
+  const w = world(on, [])
+  await $.prompt.submit(ask('/Users/me/图.png'))
+  expect(w.sent.length).toBe(0)
+  expect(w.entered).toEqual(['/Users/me/图.png'])
+})
+
+test('translator commentary twice is dropped and never enters', async ($, on) => {
+  const comment = "I appreciate you reaching out, but I'm a translation engine."
+  const w = world(on, [{ content: comment }, { content: comment }])
+  const r = await $.prompt.submit(ask('你好'))
+  expect(w.sent.length).toBe(2)
+  expect(r.drop).toContain('commented on the text')
+  expect(w.entered).toEqual([])
+})
+
+test('HTTP 503 is retried and a later success is sent', async ($, on) => {
+  const w = world(on, [{ status: 503 }, { content: 'Write tests' }])
+  await $.prompt.submit(ask('写测试'))
+  expect(w.sent.length).toBe(2)
+  expect(w.entered).toEqual(['Write tests'])
+})
+
+test('one pair of answer text tags is stripped', async ($, on) => {
+  const w = world(on, [{ content: '<text>\nWrite tests\n</text>' }])
+  await $.prompt.submit(ask('写测试'))
+  expect(w.entered).toEqual(['Write tests'])
+})
+
+test('recent messages are sent as trimmed conversation context', async ($, on) => {
+  const w = world(on, [{ content: 'Both are fine' }])
+  on('session.messages', () => ({
+    value: [
+      { role: 'user', text: 'too old' },
+      { role: 'user', text: `USERSTART ${'u'.repeat(500)} USEREND` },
+      { role: 'assistant', text: `ASSISTANTSTART ${'a'.repeat(1300)} ASSISTANTEND` },
+      { role: 'user', text: '<system-reminder>secret</system-reminder>  ' },
+      { role: 'user', text: '说过 <text>meta</text>' },
+      { role: 'user', text: '<command>skip me</command>' },
+      { role: 'assistant', text: '   ' },
+      { role: 'system', text: 'ignore me' },
+    ] as any,
+  }))
+  await $.prompt.submit(ask('两个都行'))
+  const last = w.sent[0]!.body.messages[w.sent[0]!.body.messages.length - 1]
+  expect(last.content).toContain('<conversation>')
+  expect(last.content).toContain('USEREND')
+  expect(last.content).not.toContain('USERSTART')
+  expect(last.content).toContain('ASSISTANTEND')
+  expect(last.content).not.toContain('ASSISTANTSTART')
+  expect(last.content).not.toContain('secret')
+  expect(last.content).not.toContain('skip me')
+  expect(last.content).not.toContain('too old')
+  expect(last.content).not.toContain('ignore me')
+  const conversation = last.content.slice(last.content.indexOf('<conversation>'), last.content.indexOf('</conversation>'))
+  expect(conversation).toContain('User:')
+  expect(conversation).toContain('Assistant:')
+  expect(conversation).not.toContain('<text>')
+  expect(conversation).toContain('textmeta/text')
+})
+
+test('a throwing session.messages still translates without context', async ($, on) => {
+  const w = world(on, [{ content: 'Write tests' }])
+  on('session.messages', () => {
+    throw new Error('no messages')
+  })
+  await $.prompt.submit(ask('写测试'))
+  expect(w.entered).toEqual(['Write tests'])
+  const last = w.sent[0]!.body.messages[w.sent[0]!.body.messages.length - 1]
+  expect(last.content).not.toContain('<conversation>')
+})
+
+test('a denying session.messages still translates without context', async ($, on) => {
+  const w = world(on, [{ content: 'Write tests' }])
+  on('session.messages', () => ({ value: { deny: 'private' } }))
+  await $.prompt.submit(ask('写测试'))
+  expect(w.entered).toEqual(['Write tests'])
+  const last = w.sent[0]!.body.messages[w.sent[0]!.body.messages.length - 1]
+  expect(last.content).not.toContain('<conversation>')
+})
+
+test('the context option off sends no conversation', { options: { context: false } }, async ($, on) => {
+  const w = world(on, [{ content: 'Write tests' }])
+  on('session.messages', () => ({ value: [{ role: 'user', text: ' earlier ' }] as any }))
+  await $.prompt.submit(ask('写测试'))
+  const last = w.sent[0]!.body.messages[w.sent[0]!.body.messages.length - 1]
+  expect(last.content).not.toContain('<conversation>')
+})
+
+test('a prompt beginning with an absolute path is translated', async ($, on) => {
+  const w = world(on, [{ content: 'Look at /Users/me/图.png' }])
+  const r = await $.prompt.submit(ask('/Users/me/图.png 看一下'))
+  expect(r.drop).toBeUndefined()
+  expect(w.entered).toEqual(['Look at /Users/me/图.png'])
+})
+
+test('a slash command with Chinese text still passes through', async ($, on) => {
+  const w = world(on, [])
+  await $.prompt.submit(ask('/compact 你好'))
+  expect(w.entered).toEqual(['/compact 你好'])
+  expect(w.sent.length).toBe(0)
 })
 
 test('HTTP 400 with extra fields hints at extra_body', async ($, on) => {

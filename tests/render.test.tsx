@@ -119,6 +119,7 @@ test('/translate config shows the settings in force, never the key', async ($, o
   expect(r.text).toContain('https://api.deepseek.com')
   expect(r.text).toContain('deepseek-flash')
   expect(r.text).toContain('环境变量')
+  expect(r.text).toContain('  context    on')
   expect(r.text).not.toContain('Bearer')
   expect(r.text).not.toMatch(/\bk\b/)
 })
