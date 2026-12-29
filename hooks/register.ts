@@ -130,6 +130,9 @@ function settle($: $, message: string, text: string) {
 }
 
 function showStatus($: $) {
+  // The Orca status bar toggle already shows the state, and this line would go
+  // stale when it is clicked: with its file in charge, show nothing here.
+  if (fileEnabled !== undefined) return $.ui.status(undefined)
   const t = messages(lang)
   $.ui.status(enabled ? t.statusOn(model) : t.statusOff)
 }

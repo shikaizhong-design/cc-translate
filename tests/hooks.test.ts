@@ -187,3 +187,21 @@ test('Korean: a Korean prompt is translated', { options: { lang: 'Korean' } }, a
   await $.prompt.submit(ask('테스트를 작성해 줘'))
   expect(w.entered).toEqual(['Write tests'])
 })
+
+for (const fileState of [undefined, true, false]) {
+  test(`status line at session start, override file ${fileState ?? 'absent'}`, async ($, on) => {
+    world(on, [], undefined, fileState)
+    const lines: unknown[] = []
+    on('ui.status', (_: any, e: any) => {
+      lines.push(e.text)
+      return { value: undefined }
+    })
+    on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
+    on('ui.toast', () => ({ value: undefined }))
+    on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true } as any)
+    expect(lines.length).toBe(1)
+    if (fileState === undefined) expect(String(lines[0])).toContain('deepseek-flash')
+    else expect(lines[0]).toBeUndefined()
+  })
+}
