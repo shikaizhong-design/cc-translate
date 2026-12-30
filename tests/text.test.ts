@@ -141,6 +141,12 @@ describe('untranslatedLetters', () => {
     expect(untranslatedLetters('Do not write "登录交接" (login handover)', '不要写登陆交接')).toBe(false)
   })
 
+  test('a name that is only an underscore and Chinese is allowed, and so is a glossed amount', () => {
+    expect(untranslatedLetters('Add _已核 to the end of the name.', '名字后面加个_已核')).toBe(false)
+    expect(untranslatedLetters('Pull the ones between 45万 (450k) and 50万 (500k).', '45到50之间的拎出来')).toBe(false)
+    expect(untranslatedLetters('Pull the 等级 ones and _其他.', '等级拎出来')).toBe(true)
+  })
+
   test('long or unknown parenthesised non-Latin text is untranslated', () => {
     const long = '这是一个非常非常长的名字'.repeat(2)
     expect(untranslatedLetters(`the name (${long})`, `说说${long}`)).toBe(true)

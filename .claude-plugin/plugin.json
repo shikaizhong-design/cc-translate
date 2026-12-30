@@ -1,6 +1,6 @@
 {
   "name": "cc-translate",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Type to Claude Code in Chinese, Japanese, Korean or Russian: prompts reach Claude in English, replies are shown in your language",
   "author": {
     "name": "shikaizhong-design",
@@ -39,8 +39,20 @@
     "model": {
       "type": "string",
       "title": "Translator model",
-      "description": "Model name at that endpoint; a small fast model is enough",
+      "description": "Model name at that endpoint; you wait for this one when you press Enter, so pick a fast one",
       "default": "deepseek-flash"
+    },
+    "quality_model": {
+      "type": "string",
+      "title": "Better model (optional)",
+      "description": "A slower, better model at the same endpoint, used where you do not wait for it: replies, drafts translated ahead, and the second try of a prompt. Empty: the translator model does everything",
+      "default": ""
+    },
+    "ahead": {
+      "type": "boolean",
+      "title": "Translate while you type",
+      "description": "Translate the draft when you pause, so Enter does not wait. Sends unsent drafts to the translator, and uses more requests",
+      "default": false
     },
     "api_key": {
       "type": "string",

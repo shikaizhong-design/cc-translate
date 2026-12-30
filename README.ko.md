@@ -56,7 +56,9 @@ export CC_TRANSLATE_API_KEY="sk-..."   # api_key 옵션이 비어 있을 때 사
 |---|---|---|
 | `lang` | `Simplified Chinese` | 사용자의 언어: `Korean`(한국어), `Simplified Chinese`, `Traditional Chinese`, `Japanese`, `Russian`. 답변과 플러그인 자체 메시지에 사용됩니다. |
 | `base_url` | `https://api.deepseek.com` | OpenAI 호환 엔드포인트. `/chat/completions` 앞부분을 입력합니다. |
-| `model` | `deepseek-flash` | 작고 빠른 모델이면 충분합니다. |
+| `model` | `deepseek-flash` | Enter를 눌렀을 때 번역하는 모델이므로 빠른 모델을 고르세요. |
+| `quality_model` | (비어 있음) | 같은 서비스의 더 좋고 느린 모델. 기다릴 필요가 없는 작업(답변, 미리 번역하는 초안, 프롬프트의 두 번째 시도)에 씁니다. 비워 두면 `model`이 모두 처리합니다. |
+| `ahead` | `false` | 입력을 멈추면 초안을 미리 번역해 Enter를 눌렀을 때 기다리지 않게 합니다. 켜면 **아직 보내지 않은 초안도 번역 서비스로 전송**되고 요청 수가 늘어납니다. |
 | `api_key` | (비어 있음) | 시스템 보안 저장소에 보관됩니다. 비어 있으면 `CC_TRANSLATE_API_KEY`를 사용합니다. |
 | `extra_body` | `{"thinking":{"type":"disabled"}}` | 모든 요청에 병합되는 JSON. 기본값은 DeepSeek의 thinking을 끕니다. 알 수 없는 필드를 거부하는 서비스에서는 `{}`로 설정하세요. 값이 `null`이면 그 필드를 제거합니다(예: `{"temperature":null}`). |
 | `context` | `true` | 최근 대화 몇 개(텍스트만, 짧게 잘라서)를 프롬프트와 함께 번역 서비스에 보내 "그거"가 무엇을 가리키는지 알 수 있게 합니다. 끄면 프롬프트만 보냅니다. |

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.0 (fork)
+
+Faster, without giving up quality where you do not wait for it.
+
+- New `quality_model` option: a better, slower model for replies, for drafts translated ahead and for the second try of a prompt, while `model` answers when you press Enter.
+- New `ahead` option (off by default): the draft is translated when you pause, so Enter often does not wait at all. Unsent drafts go to the translator when it is on.
+- A reply is translated the moment it is finished. It used to wait 1.2 seconds first.
+- Long replies are cut into smaller parts that are translated side by side.
+- Twelve more examples for prompts, for small models: requests that read like statements, who "I" and "you" are, dictation errors, Cantonese.
+- A reply part that hits HTTP 429, HTTP 5xx or an empty answer gets one more try.
+- Names such as `_已核` and amounts such as `45万 (450k)` no longer count as untranslated text.
+
 ## 0.5.0 (fork)
 
 - Prompts are translated with the last few messages of the conversation as context, so short replies, pronouns and dictation errors come out right. New `context` option to turn it off.

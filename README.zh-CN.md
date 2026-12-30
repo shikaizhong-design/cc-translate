@@ -61,7 +61,9 @@ export CC_TRANSLATE_API_KEY="sk-..."   # api_key 选项为空时使用
 |---|---|---|
 | `lang` | `Simplified Chinese` | 你的语言：`Simplified Chinese`（简体中文）、`Traditional Chinese`（繁体中文）、`Japanese`（日语）、`Korean`（韩语）、`Russian`（俄语）。回复和插件自己的提示都用这种语言。 |
 | `base_url` | `https://api.deepseek.com` | 任何 OpenAI 兼容接口，填 `/chat/completions` 前面的部分。 |
-| `model` | `deepseek-flash` | 小而快的模型能用；更强的模型错误明显更少。 |
+| `model` | `deepseek-flash` | 按下回车时用它翻译，建议选快的。更强的模型错误明显更少。 |
+| `quality_model` | （空） | 同一服务里更好、更慢的模型，用在不需要你等的地方：回复、提前翻译的草稿、prompt 的第二次尝试。留空则全部用 `model`。 |
+| `ahead` | `false` | 打字停顿时就先翻译草稿，按回车时往往不用等。开启后，**还没发送的草稿也会发给翻译服务**，请求次数也会变多。 |
 | `api_key` | （空） | 存在系统安全存储里。为空时读取 `CC_TRANSLATE_API_KEY`。 |
 | `extra_body` | `{"thinking":{"type":"disabled"}}` | 合并进每次请求的 JSON。默认值用来关闭 DeepSeek 的 thinking。换成不接受未知字段的服务商时设为 `{}`。值为 `null` 表示删掉该字段，例如模型不接受 temperature 时填 `{"temperature":null}`。 |
 | `context` | `true` | 每次把最近几条对话（只有文字，已截短）一起发给翻译器，让它知道「那个」指什么。关掉后只发 prompt 本身。 |
@@ -75,7 +77,7 @@ export CC_TRANSLATE_API_KEY="sk-..."   # api_key 选项为空时使用
 | OpenAI | `https://api.openai.com/v1` | `{}` |
 | Anthropic | `https://api.anthropic.com/v1` | `{"temperature":null,"output_config":{"effort":"low"}}` |
 
-`model` 填该服务提供的模型名。用 Anthropic 时，我们实测 `claude-sonnet-5-6` 最均衡（每条约 1.4 秒）；`claude-haiku-5-5` 更快、便宜很多，但错误更多。
+`model` 填该服务提供的模型名。用 Anthropic 时，我们实测又快又好的组合是：`model` 填 `claude-haiku-5-5`（每条约 1 秒），`quality_model` 填 `claude-sonnet-5-6`，并打开 `ahead`。想要错误最少，就把 `model` 也设成 `claude-sonnet-5-6`（每条约 1.4 秒）。
 
 ### 术语表
 

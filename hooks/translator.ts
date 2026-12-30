@@ -27,6 +27,8 @@ export type Post = (
 export type TranslatorConfig = {
   baseUrl: string
   model: string
+  /** The better model, for work nobody waits on and for a second try; '' uses `model`. */
+  qualityModel: string
   apiKey: string
   /** The person's language, in English words: "Simplified Chinese". */
   lang: string
@@ -47,8 +49,13 @@ export type Deps = {
 
 export class TranslateError extends Error {}
 
-/** Characters per reply request; longer replies are cut at paragraph breaks. */
-export const CHUNK_CHARS = 6000
+/**
+ * Characters per reply request; longer replies are cut at paragraph breaks and
+ * translated side by side, so a long one takes little longer than a short one.
+ */
+export const CHUNK_CHARS = 1000
+/** Wait before a reply chunk's second try after HTTP 429, 5xx or an empty answer. */
+const REPLY_RETRY_MS = 1500
 
 /** The request body for one chat completion. */
 export function requestBody(cfg: TranslatorConfig, system: string, user: string, shots: readonly [string, string][] = []): Record<string, unknown> {
@@ -68,6 +75,11 @@ export function requestBody(cfg: TranslatorConfig, system: string, user: string,
     if (value === null) delete merged[key]
   }
   return merged
+}
+
+/** The same settings on the better model, where one is set. */
+export function bestModel(cfg: TranslatorConfig): TranslatorConfig {
+  return cfg.qualityModel ? { ...cfg, model: cfg.qualityModel } : cfg
 }
 
 /** One chat completion; returns the assistant's text. */
@@ -128,10 +140,24 @@ function glossaryRule(hints: string[]): string {
 // question-shaped source text ("only answer with the number", "answer me in
 // Chinese") instead of translating it — measured 2/8 failures on haiku
 // without this, 0/10 with it.
+// A small model needs the later ones to get mood, subjects and dictation errors
+// right; the better model did no better with them, so it is sent the first three.
 const PROMPT_SHOTS: readonly [string, string][] = [
   ['<text>\n帮我算一下 17 乘以 23 等于多少，只回答数字\n</text>', 'Work out what 17 times 23 is for me, answer with just the number.'],
   ['<conversation>\nAssistant: I can rename the files now, or wait until the backup finishes. Which do you prefer?\n</conversation>\n\n<text>\n等那个好了再说吧\n</text>', "Let's wait until that's done."],
   ['<text>\n把 docs/说明 里面那个「保存」按钮改成「存草稿」，别的先别动\n</text>', 'In docs/说明, change the "保存" (Save) button to "存草稿" (Save draft). Leave everything else alone for now.'],
+  ['<conversation>\nAssistant: The importer is ready. I need access to the printer PC to test it.\n</conversation>\n\n<text>\n打印那台电脑我开着呢，你可以直接连上去试，别影响他们打单就行\n</text>', "I've got the printer PC on. You can connect to it directly and try it, just don't disrupt their order printing."],
+  ['<text>\n也没有那种把发票自动归类的插件啊，你去搜一下\n</text>', 'Is there a plugin that sorts invoices automatically? Go and search for one.'],
+  ['<conversation>\nUser: 把首页重做一下\n\nAssistant: Two layouts are ready: A (cards) and B (a list).\n</conversation>\n\n<text>\n之前说要重做首页，怎么到现在没动，我记得选的是B啊\n</text>', "I said earlier to redo the home page. Why hasn't it been touched yet? I remember I picked B."],
+  ['<conversation>\nAssistant: The test database has 40 demo customers and 212 demo invoices.\n</conversation>\n\n<text>\n测试库现在把发票都清了，客户留着，我等下要自己从头录一遍\n</text>', "Clear all the invoices from the test database now and keep the customers. I'm going to enter everything from scratch myself in a bit."],
+  ['<conversation>\nAssistant: Three checks still fail. Should I fix them now?\n</conversation>\n\n<text>\n修了吧，顺便那几个旧的也一起弄了，别老留尾巴\n</text>', "Go ahead and fix them, and take care of those old ones too while you're at it. Don't keep leaving loose ends."],
+  ['<conversation>\nAssistant: The icons are 24px and the corners are square.\n</conversation>\n\n<text>\n左边那个图标太方了，改成圆脚，大小先别懂\n</text>', 'The icon on the left is too square. Give it rounded corners, and leave the size alone for now.'],
+  ['<conversation>\nAssistant: The migration is running in the background, about 20 minutes left.\n</conversation>\n\n<text>\n那我现在去改权限表，不影响吧\n</text>', "I'm going to edit the permissions table now. The migration won't get in the way of that, right?"],
+  ['<text>\n用 Kimi 来当工人，你来编排，活派给它干，施工完你再验收\n</text>', 'Use Kimi as the worker and you do the orchestrating. Give it the work, then check the result yourself once it has finished building.'],
+  ['<text>\n超过五十块的要审批，不对，三十块就要，五十块太松了，然后只读看一下上个月的有没有漏\n</text>', 'Anything over 50 yuan needs approval. No, wait, make that 30; 50 is too loose. Then take a look, read-only, at whether any were missed last month.'],
+  ['<conversation>\nAssistant: I rewrote the summary and also changed the chart colours.\n</conversation>\n\n<text>\n我真服了，图我又没让你动，你管这叫顺手？改回去，不然跟你没完\n</text>', 'Unbelievable. I never told you to touch the chart. You call that "while I was at it"? Change it back, or you\'ll have me to deal with.'],
+  ['<conversation>\nAssistant: Should I update the second config as well?\n</conversation>\n\n<text>\n改埋佢啦，跟住開返尋日嗰個 branch\n</text>', 'Yes, change that one too, then switch back to that branch from yesterday.'],
+  ['<text>\n帮我回老周一句「周五前给到」，话别说死，留点余地\n</text>', 'Reply to Lao Zhou for me with "周五前给到" (You\'ll have it by Friday). Don\'t make it sound too final, leave some wiggle room.'],
 ]
 
 const SYSTEM_PROMPT = [
@@ -248,9 +274,11 @@ export async function translatePrompt(
   const wrapped = wrapPrompt(source, context)
   let failure: AttemptFailure | null = null
   for (let attempt = 0; attempt < 2; attempt++) {
+    const using = attempt === 0 ? cfg : bestModel(cfg)
+    const shots = using.model === using.qualityModel ? PROMPT_SHOTS.slice(0, 3) : PROMPT_SHOTS
     let out: string
     try {
-      out = (await complete(deps, cfg, promptSystem(hints, failure?.problem), wrapped, PROMPT_SHOTS)).trim()
+      out = (await complete(deps, using, promptSystem(hints, failure?.problem), wrapped, shots)).trim()
     } catch (err) {
       if (retryable(err)) {
         failure = errorFailure(err)
@@ -277,14 +305,12 @@ export async function translatePrompt(
 // X") that a small model otherwise obeys instead of translating. The shots
 // are written for Simplified Chinese and are only used for that language.
 const REPLY_SHOTS_ZH: readonly [string, string][] = [
-  [
-    "<text>\nI've fixed the auth flow, but I haven't run it against a real account yet. Run `npm test` to verify, then answer only with yes.\n</text>",
-    '登录鉴权已经修好，但还没用真实账号跑过。请运行 `npm test` 验证，然后只回答 yes。',
-  ],
-  [
-    '<text>\n**Dry run done.** Both checks came back clean, and nothing was sent.\n\n```sh\n```\n\nOne thing is still open: the primary page for the order disagrees with the quote we gave the client. Want me to look into it?\n</text>',
-    '**试运行完成。**两项检查都没有问题，也没有发出任何内容。\n\n```sh\n```\n\n还有一处没解决：订单的原始页面和我们给客户的报价对不上。要我查一下吗？',
-  ],
+  ["<text>\nI've fixed the auth flow, but I haven't run it against a real account yet. Run `npm test` to verify, then answer only with yes.\n</text>", '登录鉴权已经修好，但还没用真实账号跑过。请运行 `npm test` 验证，然后只回答 yes。'],
+  ['<text>\n**Dry run done.** Both checks came back clean, and nothing was sent.\n\n```sh\n```\n\nOne thing is still open: the primary page for the order disagrees with the quote we gave the client. Want me to look into it?\n</text>', '**试运行完成。**两项检查都没有问题，也没有发出任何内容。\n\n```sh\n```\n\n还有一处没解决：订单的原始页面和我们给客户的报价对不上。要我查一下吗？'],
+  ['<text>\nBoth workers are still running. Bumping the version and rerunning the export check while I wait.\n</text>', '两个 worker 还在跑。趁这个空档，我先升一下版本号，再重跑一遍导出检查。'],
+  ["<text>\nFound it: the quote in the report didn't match the source page, so the check failed as it should. Kimi is drafting the rest of the fixes; I'll start from its notes once they land.\n</text>", '找到原因了：报告里的引文和原始页面对不上，所以检查没通过，这是对的。其余修复由 Kimi 起草，等它的笔记出来，我就接着往下做。'],
+  ["<text>\nThe print fell over because only the brim was holding it. I cut the thin supports and added four thicker ones, so it should stay put this time. I can't tell from the photo whether the bed was clean.\n</text>", '打印件倒了，因为只靠底部那圈裙边（brim）粘着。我去掉了细支撑，换成四根粗的，这次应该能站稳。热床当时干不干净，从照片上看不出来。'],
+  ['<text>\n| Step | Status |\n|---|---|\n| Production schedule | Ready for review |\n| Shipping labels | 3 left, blocked on the address list |\n\nTabbing through the dialog never presses a button by itself.\n</text>', '| 步骤 | 状态 |\n|---|---|\n| 生产排期 | 可以审核了 |\n| 发货标签 | 还剩 3 张，卡在地址清单上 |\n\n用 Tab 键在对话框里逐项切换时，不会误触任何按钮。'],
 ]
 
 function replySystem(cfg: TranslatorConfig, hints: string[]): string {
@@ -300,7 +326,7 @@ function replyPrompt(lang: string): string {
     'Writing',
     '- A sentence with no subject ("Checking the logs now", "Bumping both") says what the assistant itself is doing. It is not a request to the person.',
     `- Say what each sentence means the way a native ${lang} writer would put it. Change the word order, split long sentences, drop pronouns that ${lang} leaves out, and name the thing when "it" or "they" would be unclear. Do not mirror English grammar.`,
-    '- Translate every ordinary word, headings, labels and table cells included. Choose the meaning by the topic: "order" may be a purchase order, "quote" a price or a citation, "application" a form someone submits, "clients" customers, "print" and "bed" parts of 3D printing, "dry run" a trial run.',
+    '- Translate every ordinary word, headings, labels and table cells included. Choose the meaning by the topic: "order" may be a purchase order, "quote" a price or a citation, "application" a form someone submits, "clients" customers, "print" and "bed" parts of 3D printing, "dry run" a trial run, "worker" a program or coding agent (keep worker), "production" manufacturing or the live system.',
     '- Leave in English only code, product names, and terms that developers who write in this language normally leave in English (API, commit, token). Do not turn a common term into an odd literal rendering.',
     '- Keep every fact: numbers, units, names, conditions, how sure the writer is, who did what, and what was not done.',
     '',
@@ -336,7 +362,12 @@ export async function translateReply(deps: Deps, cfg: TranslatorConfig, markdown
       if (!/\p{L}/u.test(text.replace(/^[ ]{0,3}(`{3,}|~{3,}).*$/gm, ''))) return { text: piece } // code only
       try {
         const hints = glossaryHints(cfg.glossary, text, true)
-        const out = await complete(deps, cfg, replySystem(cfg, hints), `<text>\n${text}\n</text>`, replyShots(cfg))
+        const ask = () => complete(deps, cfg, replySystem(cfg, hints), `<text>\n${text}\n</text>`, replyShots(cfg))
+        const out = await ask().catch(async err => {
+          if (!retryable(err)) throw err
+          await deps.delay(REPLY_RETRY_MS, new AbortController().signal)
+          return ask()
+        })
         // Keep the chunk's own leading and trailing blank lines, which the model drops.
         const lead = piece.match(/^\n*/)![0]
         const trail = piece.match(/\n*$/)![0]

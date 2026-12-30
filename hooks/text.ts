@@ -306,17 +306,20 @@ function mostlyFrom(word: string, source: string): boolean {
   return letters.filter(ch => source.includes(ch)).length * 3 >= letters.length * 2
 }
 
-/** A source word kept with its English meaning right after it, such as 万 (ten thousand). */
+/**
+ * A source word kept with its English meaning right after it, such as 万 (ten
+ * thousand), or an amount whose unit came from the conversation: 45万 (450k).
+ */
 function addGlossedSpans(output: string, source: string, spans: Span[]) {
   for (const m of output.matchAll(/([^\s()（）]{1,20}) ?[(（]([^()（）\n]+)[)）]/gu)) {
-    if (mostlyFrom(m[1]!, source) && !hasForeignLetters(m[2]!)) spans.push({ start: m.index, end: m.index + m[1]!.length })
+    if ((mostlyFrom(m[1]!, source) || /^[\d.,]+[万萬亿億]$/.test(m[1]!)) && !hasForeignLetters(m[2]!)) spans.push({ start: m.index, end: m.index + m[1]!.length })
   }
 }
 
-/** A name built with _ or - around English letters or digits, such as TODO_待签. */
+/** A name built with _, or with - around English letters or digits, such as TODO_待签 or _已核. */
 function addIdentifierSpans(output: string, source: string, spans: Span[]) {
   for (const m of output.matchAll(/[\p{L}\p{N}_-]+/gu)) {
-    if (/[_-]/.test(m[0]) && /[A-Za-z0-9]/.test(m[0]) && source.includes(m[0])) spans.push({ start: m.index, end: m.index + m[0].length })
+    if ((m[0].includes('_') || /-/.test(m[0]) && /[A-Za-z0-9]/.test(m[0])) && source.includes(m[0])) spans.push({ start: m.index, end: m.index + m[0].length })
   }
 }
 

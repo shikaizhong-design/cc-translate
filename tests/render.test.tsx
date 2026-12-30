@@ -72,6 +72,8 @@ test('a long reply: the chunk that fails stays English, the rest is translated, 
   const ui = await $.ui.mount(MSG(`${a}\n\n${b}`))
   await w.clock.advance(1300)
   expect(w.sent.length).toBe(2)
+  await w.clock.advance(1600) // the second try of the failed chunk
+  expect(w.sent.length).toBe(3)
   expect(w.drawn.at(-1)).toBe(`第一部分。\n\n${b}`)
   expect(w.toasts.some(t => t.includes('1 段') && t.includes('HTTP 503'))).toBe(true)
   await ui.unmount()
@@ -83,14 +85,15 @@ test('a failed reply stays English, says why, and /translate retry translates it
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true } as any)
   const ui = await $.ui.mount(MSG('Done.'))
   await w.clock.advance(1300)
+  await w.clock.advance(1600)
   expect(w.drawn.at(-1)).toBe('Done.')
   expect(w.toasts.some(t => t.includes('HTTP 503'))).toBe(true)
   await w.clock.advance(5000)
-  expect(w.sent.length).toBe(1) // not retried on its own
+  expect(w.sent.length).toBe(2) // one second try, then not again on its own
   up = true
   await $.command.run({ command: 'translate', args: 'retry' } as any)
   await w.clock.advance(1300)
-  expect(w.sent.length).toBe(2)
+  expect(w.sent.length).toBe(3)
   expect(w.drawn.at(-1)).toBe('完成。')
   await ui.unmount()
 })
@@ -187,4 +190,32 @@ test('on Windows the glossary is read from USERPROFILE', async ($, on) => {
   expect(read[1]!.replaceAll('\\', '/').endsWith('C:/Users/me/.config/cc-translate/glossary.json')).toBe(true)
   const r: any = await $.command.run({ command: 'translate', args: '' } as any)
   expect(r.text).toContain('1')
+})
+
+const row = (text: string, more: object = {}) =>
+  ({
+    message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text }] },
+    door: 'response',
+    origin: { kind: 'model' },
+    uuid: 'u1',
+    ...more,
+  }) as any
+
+test('a finished reply is translated as it enters the conversation, without waiting to settle', async ($, on) => {
+  const w = world(on, () => ({ status: 200, content: '完成。' }))
+  await $.session.append(row('Done.'))
+  await w.clock.advance(1)
+  expect(w.sent).toEqual(['Done.'])
+  const ui = await $.ui.mount(MSG('Done.'))
+  expect(w.drawn.at(-1)).toBe('完成。')
+  await w.clock.advance(1300)
+  expect(w.sent.length).toBe(1)
+  await ui.unmount()
+})
+
+test("a subagent's messages are not translated", async ($, on) => {
+  const w = world(on, () => ({ status: 200, content: '完成。' }))
+  await $.session.append(row('Done.', { agentId: 'a1' }))
+  await w.clock.advance(1300)
+  expect(w.sent.length).toBe(0)
 })

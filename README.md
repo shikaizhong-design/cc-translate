@@ -61,7 +61,9 @@ Then run `/translate config` to see the settings in force.
 |---|---|---|
 | `lang` | `Simplified Chinese` | Your language: `Simplified Chinese`, `Traditional Chinese`, `Japanese`, `Korean` or `Russian`. Replies and the plugin's own messages use it. |
 | `base_url` | `https://api.deepseek.com` | Any OpenAI-compatible endpoint: the part before `/chat/completions`. |
-| `model` | `deepseek-flash` | A small, fast model works; a stronger one makes noticeably fewer mistakes. |
+| `model` | `deepseek-flash` | Translates your prompt when you press Enter, so pick a fast one. A stronger one makes noticeably fewer mistakes. |
+| `quality_model` | (empty) | A better, slower model at the same endpoint, for work you do not wait on: replies, drafts translated ahead, and the second try of a prompt. Empty: `model` does everything. |
+| `ahead` | `false` | Translate the draft when you pause typing, so Enter often does not wait. **Unsent drafts go to the translator** when this is on, and it uses more requests. |
 | `api_key` | (empty) | Kept in secure storage. When empty, `CC_TRANSLATE_API_KEY` is used. |
 | `extra_body` | `{"thinking":{"type":"disabled"}}` | JSON merged into every request. The default turns DeepSeek's thinking off. Set `{}` for providers that refuse unknown fields. A `null` value removes a field, e.g. `{"temperature":null}` for models that refuse it. |
 | `context` | `true` | Send the last few messages of the conversation (text only, shortened) with each prompt, so the translator knows what "that one" refers to. Turn it off to send the prompt alone. |
@@ -75,7 +77,7 @@ Then run `/translate config` to see the settings in force.
 | OpenAI | `https://api.openai.com/v1` | `{}` |
 | Anthropic | `https://api.anthropic.com/v1` | `{"temperature":null,"output_config":{"effort":"low"}}` |
 
-Set `model` to a model that the endpoint serves. With Anthropic, `claude-sonnet-5-6` gave the best balance in our tests (about 1.4 seconds a prompt); `claude-haiku-5-5` is faster and much cheaper but makes more mistakes. Use a bearer-token API key; the endpoint speaks the OpenAI `/chat/completions` shape.
+Set `model` to a model that the endpoint serves. With Anthropic, `model` `claude-haiku-5-5` (about 1 second a prompt) with `quality_model` `claude-sonnet-5-6` and `ahead` on was the fastest good setup in our tests. For the fewest mistakes, set `model` to `claude-sonnet-5-6` too (about 1.4 seconds). Use a bearer-token API key; the endpoint speaks the OpenAI `/chat/completions` shape.
 
 ### Glossary
 

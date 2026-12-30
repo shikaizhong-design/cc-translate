@@ -5,7 +5,7 @@ import type { EngineInterface, PromptOrigin, Register } from 'claude-code'
 
 import { foreignRatio, parseGlossary, promptNeedsTranslation, replyNeedsTranslation, type Glossary } from './text'
 import { messages } from './i18n'
-import { translatePrompt, translateReply, type ContextTurn, type Deps, type TranslatorConfig } from './translator'
+import { bestModel, translatePrompt, translateReply, type ContextTurn, type Deps, type TranslatorConfig } from './translator'
 
 type $ = EngineInterface
 
@@ -14,16 +14,23 @@ const REPLY_TIMEOUT_MS = 60_000
 /** How long a reply block must stay unchanged before it is translated. */
 const SETTLE_MS = 1200
 const CACHE_LIMIT = 300
+/** How long the draft must stay unchanged before it is translated ahead of Enter. */
+const DRAFT_PAUSE_MS = 300
+/** Requests cannot be cancelled, so a person who types on must not pile them up. */
+const DRAFTS_IN_FLIGHT = 3
+const DRAFTS_KEPT = 5
 
 // Module state: reset on a reload, which only costs re-translation.
 // Defaults live in plugin.json's userConfig; these hold what it handed over.
 let baseUrl = ''
 let model = ''
+let qualityModel = ''
 let lang = 'Simplified Chinese'
 let optionKey = ''
 let extraBody: Record<string, unknown> = {}
 let extraBodyError = ''
 let optionContext = true
+let optionAhead = false
 let enabled = true
 let glossary: Glossary = {}
 
@@ -37,6 +44,12 @@ const inFlight = new Set<string>()
 // with its old one, which is how a block is told from its siblings.
 type Settling = { text: string; timer: { cancel: () => void } }
 const settling = new Map<string, Settling[]>()
+// Drafts translated ahead of Enter, by text and conversation: a draft that was
+// edited since, or that the conversation moved past, is never used.
+type Draft = { english?: string; pending: Promise<string> }
+const drafts = new Map<string, Draft>()
+let draftsInFlight = 0
+let draftTimer: { cancel: () => void } | undefined
 // Whether the saved on/off state has been read since this copy of the module loaded.
 let restored = false
 
@@ -62,6 +75,7 @@ async function config($: $, timeoutMs: number): Promise<TranslatorConfig> {
   return {
     baseUrl,
     model,
+    qualityModel,
     lang,
     glossary,
     timeoutMs,
@@ -136,6 +150,63 @@ async function restore($: $) {
   enabled = fileEnabled ?? storeEnabled ?? optionEnabled
 }
 
+/** Whether a typed prompt goes to the translator at all. */
+function wantsTranslation(text: string): boolean {
+  // Local patch (shikaizhong-design): mostly-English text passes through untouched. Below
+  // this ratio the prompt is already dominantly English — translation adds
+  // little but would round-trip the verbatim non-English evidence quotes that
+  // Orca worker dispatch cards are required to preserve.
+  return promptNeedsTranslation(text) && foreignRatio(text) >= 0.15
+}
+
+function draftKey(text: string, context: readonly ContextTurn[]): string {
+  return JSON.stringify([text.trim(), context])
+}
+
+/** Restarts the pause after which the draft is translated, before the person presses Enter. */
+function draftChanged($: $, text: string) {
+  if (!optionAhead) return
+  draftTimer?.cancel()
+  draftTimer = undefined
+  if (!wantsTranslation(text)) return
+  draftTimer = $.clock.after(DRAFT_PAUSE_MS, () => {
+    if (draftsInFlight >= DRAFTS_IN_FLIGHT) return draftChanged($, text) // look again after another pause
+    void translateDraft($, text).catch(() => undefined)
+  })
+}
+
+async function translateDraft($: $, text: string) {
+  await restore($)
+  if (!enabled) return
+  const context = optionContext ? await recentTurns($) : []
+  const key = draftKey(text, context)
+  if (drafts.has(key)) return
+  draftsInFlight++
+  const pending = translatePrompt(deps($), bestModel(await config($, PROMPT_TIMEOUT_MS)), text, context)
+  const draft: Draft = { pending }
+  drafts.set(key, draft)
+  if (drafts.size > DRAFTS_KEPT) drafts.delete(drafts.keys().next().value!)
+  try {
+    draft.english = await pending
+  } catch {
+    drafts.delete(key) // Enter translates it again and reports what goes wrong
+  } finally {
+    draftsInFlight--
+  }
+}
+
+/** The prompt in English: from the draft when it is ready, else from whichever answer comes first. */
+async function promptInEnglish($: $, text: string): Promise<string> {
+  const context = optionContext ? await recentTurns($) : []
+  const draft = drafts.get(draftKey(text, context))
+  if (draft?.english !== undefined) return draft.english
+  $.ui.toast(messages(lang).translating)
+  const now = translatePrompt(deps($), await config($, PROMPT_TIMEOUT_MS), text, context)
+  if (!draft) return now
+  // Either may fail while the other succeeds; when both do, the fresh one says why.
+  return Promise.any([draft.pending, now]).catch(() => now)
+}
+
 function settle($: $, message: string, text: string) {
   const blocks = settling.get(message) ?? []
   const same = blocks.findIndex(b => text.startsWith(b.text) || b.text.startsWith(text))
@@ -182,11 +253,11 @@ async function loadGlossary($: $) {
 }
 
 function translateLater($: $, en: string) {
-  if (inFlight.has(en)) return
+  if (inFlight.has(en) || done.has(en)) return
   inFlight.add(en)
   void (async () => {
     try {
-      const result = await translateReply(deps($), await config($, REPLY_TIMEOUT_MS), en)
+      const result = await translateReply(deps($), bestModel(await config($, REPLY_TIMEOUT_MS)), en)
       remember(en, result.text)
       if (result.errors.length > 0) {
         $.ui.toast(messages(lang).replyPartial(result.errors.length, result.errors[0] ?? ''))
@@ -206,10 +277,12 @@ function translateLater($: $, en: string) {
 export const register: Register = (on, options) => {
   baseUrl = String(options.base_url ?? '')
   model = String(options.model ?? '')
+  qualityModel = String(options.quality_model ?? '').trim()
   lang = String(options.lang || lang)
   optionKey = String(options.api_key ?? '').trim()
   optionEnabled = options.enabled !== false
   optionContext = options.context !== false
+  optionAhead = options.ahead === true
   enabled = optionEnabled
   storeEnabled = undefined
   fileEnabled = undefined
@@ -273,10 +346,12 @@ export const register: Register = (on, options) => {
           t.configTitle,
           `  base_url   ${baseUrl || t.unset}`,
           `  model      ${model || t.unset}`,
+          `  quality_model ${qualityModel || t.unset}`,
           `  api_key    ${key}`,
           `  extra_body ${JSON.stringify(extraBody)}`,
           `  lang       ${lang}`,
           `  context    ${optionContext ? 'on' : 'off'}`,
+          `  ahead      ${optionAhead ? 'on' : 'off'}`,
           `  glossary   ~/.config/cc-translate/glossary.json (${t.glossaryLine(terms)})`,
           t.configHowTo,
           t.configExtraHint,
@@ -291,17 +366,10 @@ export const register: Register = (on, options) => {
   // Input: the person's own typed prompt becomes English, or is not sent.
   on('prompt.submit', async ($, e, next) => {
     await restore($)
-    if (!enabled || e.command || e.isMeta || !isPersons(e.origin) || !promptNeedsTranslation(e.text)) return next(e)
-    // Local patch (shikaizhong-design): mostly-English text passes through untouched. Below
-    // this ratio the prompt is already dominantly English — translation adds
-    // little but would round-trip the verbatim non-English evidence quotes that
-    // Orca worker dispatch cards are required to preserve.
-    if (foreignRatio(e.text) < 0.15) return next(e)
-    $.ui.toast(messages(lang).translating)
+    if (!enabled || e.command || e.isMeta || !isPersons(e.origin) || !wantsTranslation(e.text)) return next(e)
     let english: string
     try {
-      const context = optionContext ? await recentTurns($) : []
-      english = await translatePrompt(deps($), await config($, PROMPT_TIMEOUT_MS), e.text, context)
+      english = await promptInEnglish($, e.text)
     } catch (err) {
       return { drop: messages(lang).dropFailed((err as Error).message) }
     }
@@ -312,6 +380,31 @@ export const register: Register = (on, options) => {
     // already entered, and `next(e)` only replays that settled answer (it does not
     // send `e` again); a drop there would fail the hook instead.
     .catch(($, e, next) => (next.called ? next(e) : { drop: messages(lang).dropError }))
+
+  // The draft: translated once the person pauses, so that Enter need not wait.
+  // Neither hook touches the box or holds up a key.
+  on('prompt.edit', async ($, e, next) => {
+    const box = await next(e)
+    draftChanged($, box.text)
+    return box
+  })
+  on('prompt.change', ($, e, next) => {
+    draftChanged($, e.text)
+    return next(e)
+  })
+
+  // A finished reply block is translated as it enters the conversation. The
+  // drawing below waits for a block to stop changing, which costs a second.
+  on('session.append', async ($, e, next) => {
+    if (e.message.type === 'assistant' && !e.agentId) {
+      await restore($)
+      for (const block of e.message.content) {
+        const text = block.type === 'text' ? block.text : undefined
+        if (enabled && typeof text === 'string' && replyNeedsTranslation(text)) translateLater($, text)
+      }
+    }
+    return next(e)
+  })
 
   // Output: draw a reply block in the person's language once it has settled.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
